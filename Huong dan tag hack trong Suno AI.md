@@ -1,8 +1,8 @@
 # **Cách viết tags giúp Suno hát cách lên xuống, luyến lái, ngân... như ca sĩ!**
 
-## 1. Ý chính: ô lời là kịch bản biểu diễn
+## 1. Ý chính: ô lời sẽ là lời bài hát và cách diễn
 
-Suno là AI LLM được train từ file âm nhạc, do đó Nó chỉ biến chữ (mô tả) thành bài hát: chữ nào trông giống lời bài hát thì được hát, chữ nào trông giống chỉ dẫn sân khấu thì được diễn. Vì vậy, hãy coi ô lời là kịch bản biểu diễn, không phải một bài thơ hay nhạc tự nhiên như cách ca sĩ (con người) nhìn được!
+Suno là một Generative AI và model AI tạo nhạc độc quyền do chính Suno phát triển, do đó Nó chỉ biến chữ (mô tả) thành bài hát: chữ nào là lời bài hát thì được hát, chữ nào là chỉ dẫn thì được diễn. Vì vậy, cái ô lời (lyrics) có thể là kịch bản cho AI diễn, không phải nó tự nhìn ra bản nhạc như cách ca sĩ (con người) nhìn được!
 
 Bạn có 3 công cụ để điều khiển:
 
@@ -33,7 +33,7 @@ Bạn có 3 công cụ để điều khiển:
 | “ ” | Tách câu ra như lời của người khác | Áp lực xã hội: “Phải thế này!” | Chưa có tài liệu xác nhận. Nên đi kèm một tag cách hát |
 | dòng trống | Nghỉ, hoặc chuyển đoạn | Giữa các đoạn | Dòng trống ngay trong một đoạn có thể làm phần phối bị “rỗng” |
 
-**Mức độ tin cậy:** IN HOA, ngoặc tròn, kéo dài nguyên âm, tiếng đệm trong ngoặc vuông và cách ghép tag bằng dấu gạch đứng đã được nhiều người kiểm chứng. Dấu ... là kinh nghiệm do cộng đồng báo lại. Dấu ~ và ngoặc kép cong “ ” chưa có quy tắc nào được ghi nhận, nên hãy coi đó là “phong cách riêng” bạn tự thử, không phải điều chắc chắn.
+**Mức độ tin cậy:** IN HOA, ngoặc tròn, kéo dài nguyên âm, tiếng đệm trong ngoặc vuông và cách ghép tag bằng dấu gạch đứng đã được nhiều người kiểm chứng. Dấu ... là kinh nghiệm do cộng đồng mạng tơngr hợp. Dấu ~ và ngoặc kép "" chưa có quy tắc chính thức nào được ghi nhận, nên hãy coi đó là “phong cách riêng” bạn tự thử và sáng tạo thêm.
 
 ## 3. Thang cường độ
 
