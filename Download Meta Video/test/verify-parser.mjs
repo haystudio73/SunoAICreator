@@ -8,9 +8,13 @@ import {
 } from '../src/utils/url-parser.js';
 import {
   clearDownloadHistoryStorage,
+  DEFAULT_USER_SETTINGS,
   loadDownloadHistoryMap,
+  loadUserSettingsFromStorage,
   loadVideoListFromLocalStorage,
+  normalizeUserSettings,
   recordCompletedDownloadInHistory,
+  saveUserSettingsToStorage,
   saveVideoListToLocalStorage
 } from '../src/utils/storage-history.js';
 
@@ -88,4 +92,32 @@ assert.equal(histMap[first.id].savedFilename, 'clip_01.mp4');
 clearDownloadHistoryStorage();
 assert.equal(Object.keys(loadDownloadHistoryMap()).length, 0, 'History should be empty after clear');
 
-console.log('✅ All parser, rename, filter, and Local Storage history assertions passed!');
+// Test User Settings persistence (all tool settings remembered)
+const defaultLoaded = await loadUserSettingsFromStorage();
+assert.deepEqual(defaultLoaded, DEFAULT_USER_SETTINGS, 'Should return default settings when storage is empty');
+
+const customSettings = {
+  autoScan: false,
+  pasteDrawerOpen: true,
+  rawHtmlText: '<video src="https://scontent.xx.fbcdn.net/v/test.mp4"></video>',
+  saveMode: 'subfolder',
+  subfolderName: 'My_Custom_Meta_Videos',
+  savedFolderName: 'AI_Clips_Batch_2',
+  advancedSettingsOpen: true,
+  conflictAction: 'overwrite',
+  delayMs: 1200,
+  autoNamePrefix: 'scene',
+  autoNameFormat: 'num_prefix',
+  autoNameStart: 5,
+  autoNamePad: 3,
+  autoSyncOrder: true,
+  activeFilter: 'pending',
+  searchQuery: '902044',
+  listScrollTop: 340
+};
+
+saveUserSettingsToStorage(customSettings);
+const reloadedSettings = await loadUserSettingsFromStorage();
+assert.deepEqual(reloadedSettings, normalizeUserSettings(customSettings), 'All tool settings should persist and reload accurately');
+
+console.log('✅ All parser, rename, filter, user settings persistence, and Local Storage history assertions passed!');

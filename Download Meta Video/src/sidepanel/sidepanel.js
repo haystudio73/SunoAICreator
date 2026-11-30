@@ -25,9 +25,12 @@ import {
 } from '../utils/folder-manager.js';
 import {
   clearDownloadHistoryStorage,
+  DEFAULT_USER_SETTINGS,
   loadDownloadHistoryMap,
+  loadUserSettingsFromStorage,
   loadVideoListFromLocalStorage,
   recordCompletedDownloadInHistory,
+  saveUserSettingsToStorage,
   saveVideoListToLocalStorage
 } from '../utils/storage-history.js';
 import { SequentialDownloadQueue } from '../utils/queue-engine.js';
@@ -39,21 +42,29 @@ const state = {
   items: [], // Array of VideoQueueItem
   historyMap: {}, // { [videoId]: { id, originalFilename, savedFilename, downloadedAt, ... } }
   dirHandle: null,
-  saveMode: 'folder_picker', // 'folder_picker' | 'subfolder'
-  subfolderName: 'Meta_AI_Videos',
-  conflictAction: 'uniquify', // 'uniquify' | 'skip' | 'overwrite'
-  delayMs: 500,
+
+  // Persisted User Settings
+  autoScan: DEFAULT_USER_SETTINGS.autoScan,
+  pasteDrawerOpen: DEFAULT_USER_SETTINGS.pasteDrawerOpen,
+  rawHtmlText: DEFAULT_USER_SETTINGS.rawHtmlText,
+  saveMode: DEFAULT_USER_SETTINGS.saveMode, // 'folder_picker' | 'subfolder'
+  subfolderName: DEFAULT_USER_SETTINGS.subfolderName,
+  savedFolderName: DEFAULT_USER_SETTINGS.savedFolderName,
+  advancedSettingsOpen: DEFAULT_USER_SETTINGS.advancedSettingsOpen,
+  conflictAction: DEFAULT_USER_SETTINGS.conflictAction, // 'uniquify' | 'skip' | 'overwrite'
+  delayMs: DEFAULT_USER_SETTINGS.delayMs,
 
   // Auto-Rename Selected (Top -> Bottom) settings
-  autoNamePrefix: 'clip',
-  autoNameFormat: 'prefix_num', // 'prefix_num' | 'num_prefix' | 'num_only' | 'num_original'
-  autoNameStart: 1,
-  autoNamePad: 2,
-  autoSyncOrder: false,
+  autoNamePrefix: DEFAULT_USER_SETTINGS.autoNamePrefix,
+  autoNameFormat: DEFAULT_USER_SETTINGS.autoNameFormat, // 'prefix_num' | 'num_prefix' | 'num_only' | 'num_original'
+  autoNameStart: DEFAULT_USER_SETTINGS.autoNameStart,
+  autoNamePad: DEFAULT_USER_SETTINGS.autoNamePad,
+  autoSyncOrder: DEFAULT_USER_SETTINGS.autoSyncOrder,
 
-  // List Filtering
-  activeFilter: 'all', // 'all' | 'selected' | 'unselected' | 'pending' | 'downloaded' | 'renamed' | 'failed'
-  searchQuery: '',
+  // List Filtering & Scroll State
+  activeFilter: DEFAULT_USER_SETTINGS.activeFilter, // 'all' | 'selected' | 'unselected' | 'pending' | 'downloaded' | 'renamed' | 'failed'
+  searchQuery: DEFAULT_USER_SETTINGS.searchQuery,
+  listScrollTop: DEFAULT_USER_SETTINGS.listScrollTop,
   lastClickedIndex: null
 };
 
@@ -147,6 +158,9 @@ async function init() {
   bindEvents();
   renderFolderStatus();
   renderVideoList();
+  if (state.listScrollTop > 0) {
+    els.videoListContainer.scrollTop = state.listScrollTop;
+  }
   renderFooterAndCounters();
 
   // Attempt initial scan of active tab
@@ -176,7 +190,7 @@ function restoreStateFromLocalStorage() {
 function syncCompletedItemsToHistory() {
   const folderLabel =
     state.saveMode === 'folder_picker'
-      ? state.dirHandle?.name || 'Local Folder'
+      ? state.dirHandle?.name || state.savedFolderName || 'Local Folder'
       : `Downloads/${state.subfolderName}`;
 
   let historyUpdated = false;
@@ -205,35 +219,39 @@ function syncCompletedItemsToHistory() {
 
 async function loadUserSettings() {
   try {
-    const stored = await chrome.storage.local.get([
-      'saveMode',
-      'subfolderName',
-      'conflictAction',
-      'delayMs',
-      'autoNamePrefix',
-      'autoNameFormat',
-      'autoNameStart',
-      'autoNamePad',
-      'autoSyncOrder'
-    ]);
+    const stored = await loadUserSettingsFromStorage();
 
-    if (stored.saveMode) state.saveMode = stored.saveMode;
-    if (stored.subfolderName) state.subfolderName = stored.subfolderName;
-    if (stored.conflictAction) state.conflictAction = stored.conflictAction;
-    if (typeof stored.delayMs === 'number') state.delayMs = stored.delayMs;
+    state.autoScan = stored.autoScan;
+    state.pasteDrawerOpen = stored.pasteDrawerOpen;
+    state.rawHtmlText = stored.rawHtmlText;
+    state.saveMode = stored.saveMode;
+    state.subfolderName = stored.subfolderName;
+    state.savedFolderName = stored.savedFolderName;
+    state.advancedSettingsOpen = stored.advancedSettingsOpen;
+    state.conflictAction = stored.conflictAction;
+    state.delayMs = stored.delayMs;
 
-    if (typeof stored.autoNamePrefix === 'string') state.autoNamePrefix = stored.autoNamePrefix;
-    if (stored.autoNameFormat) state.autoNameFormat = stored.autoNameFormat;
-    if (typeof stored.autoNameStart === 'number') state.autoNameStart = stored.autoNameStart;
-    if (typeof stored.autoNamePad === 'number') state.autoNamePad = stored.autoNamePad;
-    if (typeof stored.autoSyncOrder === 'boolean') state.autoSyncOrder = stored.autoSyncOrder;
+    state.autoNamePrefix = stored.autoNamePrefix;
+    state.autoNameFormat = stored.autoNameFormat;
+    state.autoNameStart = stored.autoNameStart;
+    state.autoNamePad = stored.autoNamePad;
+    state.autoSyncOrder = stored.autoSyncOrder;
 
-    // Sync inputs
+    state.activeFilter = stored.activeFilter;
+    state.searchQuery = stored.searchQuery;
+    state.listScrollTop = stored.listScrollTop;
+
+    // Sync DOM inputs & UI panels with restored settings
+    els.autoScanCheckbox.checked = state.autoScan;
+    els.pasteHtmlDrawer.classList.toggle('hidden', !state.pasteDrawerOpen);
+    els.rawHtmlInput.value = state.rawHtmlText;
+
     els.saveModeRadios.forEach((r) => {
       r.checked = r.value === state.saveMode;
     });
     updateSaveModeVisibility();
     els.subfolderInput.value = state.subfolderName;
+    els.advancedSettingsPanel.classList.toggle('hidden', !state.advancedSettingsOpen);
     els.conflictActionSelect.value = state.conflictAction;
     els.delayMsInput.value = String(state.delayMs);
 
@@ -242,22 +260,35 @@ async function loadUserSettings() {
     els.autoNameStartInput.value = String(state.autoNameStart);
     els.autoNamePadSelect.value = String(state.autoNamePad);
     els.autoSyncOrderCheckbox.checked = state.autoSyncOrder;
+
+    Array.from(els.filterPillsBar.querySelectorAll('.filter-pill')).forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.filter === state.activeFilter);
+    });
+    els.searchFilterInput.value = state.searchQuery;
   } catch (err) {
     console.warn('[SidePanel] Could not load settings:', err);
   }
 }
 
 function saveUserSettings() {
-  chrome.storage.local.set({
+  saveUserSettingsToStorage({
+    autoScan: state.autoScan,
+    pasteDrawerOpen: state.pasteDrawerOpen,
+    rawHtmlText: state.rawHtmlText,
     saveMode: state.saveMode,
     subfolderName: state.subfolderName,
+    savedFolderName: state.savedFolderName,
+    advancedSettingsOpen: state.advancedSettingsOpen,
     conflictAction: state.conflictAction,
     delayMs: state.delayMs,
     autoNamePrefix: state.autoNamePrefix,
     autoNameFormat: state.autoNameFormat,
     autoNameStart: state.autoNameStart,
     autoNamePad: state.autoNamePad,
-    autoSyncOrder: state.autoSyncOrder
+    autoSyncOrder: state.autoSyncOrder,
+    activeFilter: state.activeFilter,
+    searchQuery: state.searchQuery,
+    listScrollTop: state.listScrollTop
   });
 }
 
@@ -265,14 +296,23 @@ async function restoreSavedFolderHandle() {
   const savedHandle = await loadSavedDirectoryHandle();
   if (savedHandle) {
     state.dirHandle = savedHandle;
+    if (savedHandle.name && state.savedFolderName !== savedHandle.name) {
+      state.savedFolderName = savedHandle.name;
+      saveUserSettings();
+    }
   }
 }
 
 async function renderFolderStatus() {
   if (!state.dirHandle) {
     els.selectedFolderBox.classList.remove('folder-ready');
-    els.folderNameText.textContent = 'No folder selected yet';
-    els.folderPermText.textContent = 'Click "Select Folder..." to choose save directory';
+    if (state.savedFolderName) {
+      els.folderNameText.textContent = `📁 ${state.savedFolderName}`;
+      els.folderPermText.textContent = 'Click "Select Folder..." to re-authorize write access';
+    } else {
+      els.folderNameText.textContent = 'No folder selected yet';
+      els.folderPermText.textContent = 'Click "Select Folder..." to choose save directory';
+    }
     return;
   }
 
@@ -470,6 +510,9 @@ async function scanActiveTab(silent = false) {
       }
     }
 
+    // Sync persisted Auto-Scan setting with content script
+    await sendMessageToTab(tab.id, { type: 'SET_AUTO_SCAN', enabled: state.autoScan });
+
     if (response && Array.isArray(response.videos)) {
       const added = mergeDiscoveredVideos(response.videos);
       setStatusBadge(
@@ -521,16 +564,227 @@ function getSelectedOrderMap() {
 }
 
 /**
- * Renders the list of discovered video cards matching the active filter & search query
+ * Creates a brand new `.video-card` DOM element for an item
+ */
+function createVideoCardElement(item, idx, selectedOrder) {
+  const effectiveSaveName = ensureMp4Filename(item.customFilename || item.filename, item.filename);
+  const isRenamed = effectiveSaveName !== item.filename;
+
+  const card = document.createElement('div');
+  card.dataset.cardId = item.id;
+  card.className = [
+    'video-card',
+    item.selected ? 'is-selected' : '',
+    item.status === 'downloading' ? 'is-downloading' : '',
+    item.status === 'completed' ? 'is-completed' : '',
+    item.status === 'failed' ? 'is-failed' : ''
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const expired = isUrlExpired(item.expiresAt);
+  const statusLabelMap = {
+    idle: 'Ready',
+    queued: 'Queued',
+    downloading: `Downloading ${item.progress || 0}%`,
+    completed: 'Saved ✓',
+    failed: 'Failed',
+    skipped: 'Skipped'
+  };
+
+  const bytesInfo =
+    item.loadedBytes > 0
+      ? item.totalBytes > 0
+        ? `${formatBytes(item.loadedBytes)} / ${formatBytes(item.totalBytes)}`
+        : `${formatBytes(item.loadedBytes)}`
+      : '';
+
+  const orderTagText = selectedOrder ? `#${String(selectedOrder).padStart(2, '0')}` : '—';
+
+  const historyTimeStr = item.downloadedAt ? new Date(item.downloadedAt).toLocaleString() : '';
+
+  card.innerHTML = `
+    <div class="card-main">
+      <input
+        type="checkbox"
+        class="card-checkbox"
+        data-id="${escapeAttr(item.id)}"
+        data-idx="${idx}"
+        ${item.selected ? 'checked' : ''}
+      />
+      <div class="video-thumb-wrap" title="Hover to preview video">
+        <video
+          src="${escapeAttr(item.url)}"
+          preload="metadata"
+          muted
+          loop
+          playsinline
+        ></video>
+        <span class="index-badge">${idx + 1}</span>
+      </div>
+      <div class="card-details">
+        <div class="card-rename-row">
+          <span
+            class="rename-order-tag ${selectedOrder ? '' : 'is-unselected'}"
+            title="${selectedOrder ? `Download Queue Order #${selectedOrder} (Top to Bottom)` : 'Not selected'}"
+          >${orderTagText}</span>
+          <input
+            type="text"
+            class="card-filename-input ${isRenamed ? 'is-renamed' : ''}"
+            data-id="${escapeAttr(item.id)}"
+            value="${escapeAttr(effectiveSaveName)}"
+            placeholder="${escapeAttr(item.filename)}"
+            title="Edit save filename for this clip (.mp4 is appended automatically)"
+          />
+          <button
+            class="icon-btn btn-reset-name ${isRenamed ? '' : 'hidden'}"
+            data-id="${escapeAttr(item.id)}"
+            title="Reset to original filename: ${escapeAttr(item.filename)}"
+          >↺</button>
+        </div>
+        <div class="card-meta">
+          <span class="badge-status badge-${item.status}">${statusLabelMap[item.status] || item.status}</span>
+          <span class="badge-history ${item.inHistory ? '' : 'hidden'}" title="Saved in Local Storage History${historyTimeStr ? ` (${escapeAttr(historyTimeStr)})` : ''}">🕒 History</span>
+          <span class="orig-name-hint" title="Original CDN file: ${escapeAttr(item.filename)}">Orig: ${escapeHtml(item.filename)}</span>
+          ${item.width && item.height ? `<span>${item.width}×${item.height}</span>` : ''}
+          ${expired ? `<span style="color:#f87171" title="Signed URL oe timestamp expired; rescan page">⚠️ Expired</span>` : ''}
+          <span class="card-bytes-text">${bytesInfo}</span>
+        </div>
+      </div>
+      <div class="card-actions">
+        <button class="icon-btn btn-locate" data-id="${escapeAttr(item.id)}" title="Scroll to & highlight video on page">🎯</button>
+        <button class="icon-btn btn-copy" data-url="${escapeAttr(item.url)}" title="Copy decoded .mp4 URL">🔗</button>
+        <button class="icon-btn btn-dl-single" data-id="${escapeAttr(item.id)}" title="Download this clip immediately">⬇️</button>
+      </div>
+    </div>
+    <div class="card-progress-row ${item.status !== 'idle' || item.error ? '' : 'hidden'}">
+      <div class="item-progress-track">
+        <div class="item-progress-fill" style="width: ${item.progress || 0}%"></div>
+      </div>
+      <div class="card-error-text ${item.error ? '' : 'hidden'}">${escapeHtml(item.error || '')}</div>
+    </div>
+  `;
+
+  // Hover to preview video
+  const videoEl = card.querySelector('video');
+  const thumbWrap = card.querySelector('.video-thumb-wrap');
+  if (videoEl && thumbWrap) {
+    thumbWrap.addEventListener('mouseenter', () => {
+      videoEl.play().catch(() => { });
+    });
+    thumbWrap.addEventListener('mouseleave', () => {
+      videoEl.pause();
+    });
+  }
+
+  return card;
+}
+
+/**
+ * Updates an existing `.video-card` DOM node in-place without destroying or reloading its `<video>` element
+ * or disrupting scroll position.
+ */
+function syncCardElementState(card, item, idx, selectedOrder) {
+  const effectiveSaveName = ensureMp4Filename(item.customFilename || item.filename, item.filename);
+  const isRenamed = effectiveSaveName !== item.filename;
+
+  card.classList.toggle('is-selected', Boolean(item.selected));
+  card.classList.toggle('is-downloading', item.status === 'downloading');
+  card.classList.toggle('is-completed', item.status === 'completed');
+  card.classList.toggle('is-failed', item.status === 'failed');
+
+  const checkbox = card.querySelector('.card-checkbox');
+  if (checkbox) {
+    checkbox.checked = Boolean(item.selected);
+    checkbox.dataset.idx = String(idx);
+  }
+
+  const indexBadge = card.querySelector('.index-badge');
+  if (indexBadge) {
+    indexBadge.textContent = String(idx + 1);
+  }
+
+  const orderTag = card.querySelector('.rename-order-tag');
+  if (orderTag) {
+    orderTag.textContent = selectedOrder ? `#${String(selectedOrder).padStart(2, '0')}` : '—';
+    orderTag.classList.toggle('is-unselected', !selectedOrder);
+    orderTag.title = selectedOrder
+      ? `Download Queue Order #${selectedOrder} (Top to Bottom)`
+      : 'Not selected';
+  }
+
+  const nameInput = card.querySelector('.card-filename-input');
+  if (nameInput) {
+    if (document.activeElement !== nameInput) {
+      nameInput.value = effectiveSaveName;
+    }
+    nameInput.classList.toggle('is-renamed', isRenamed);
+  }
+
+  const resetBtn = card.querySelector('.btn-reset-name');
+  if (resetBtn) {
+    resetBtn.classList.toggle('hidden', !isRenamed);
+  }
+
+  const statusLabelMap = {
+    idle: 'Ready',
+    queued: 'Queued',
+    downloading: `Downloading ${item.progress || 0}%`,
+    completed: 'Saved ✓',
+    failed: 'Failed',
+    skipped: 'Skipped'
+  };
+  const badge = card.querySelector('.badge-status');
+  if (badge) {
+    badge.className = `badge-status badge-${item.status}`;
+    badge.textContent = statusLabelMap[item.status] || item.status;
+  }
+
+  const historyBadge = card.querySelector('.badge-history');
+  if (historyBadge) {
+    const historyTimeStr = item.downloadedAt ? new Date(item.downloadedAt).toLocaleString() : '';
+    historyBadge.classList.toggle('hidden', !item.inHistory);
+    historyBadge.title = `Saved in Local Storage History${historyTimeStr ? ` (${historyTimeStr})` : ''}`;
+  }
+
+  const bytesEl = card.querySelector('.card-bytes-text');
+  if (bytesEl) {
+    bytesEl.textContent =
+      item.loadedBytes > 0
+        ? item.totalBytes > 0
+          ? `${formatBytes(item.loadedBytes)} / ${formatBytes(item.totalBytes)}`
+          : `${formatBytes(item.loadedBytes)}`
+        : '';
+  }
+
+  const progRow = card.querySelector('.card-progress-row');
+  const progFill = card.querySelector('.item-progress-fill');
+  const errEl = card.querySelector('.card-error-text');
+  if (progRow) {
+    progRow.classList.toggle('hidden', item.status === 'idle' && !item.error);
+  }
+  if (progFill) {
+    progFill.style.width = `${item.progress || 0}%`;
+  }
+  if (errEl) {
+    errEl.textContent = item.error || '';
+    errEl.classList.toggle('hidden', !item.error);
+  }
+}
+
+/**
+ * Renders or updates the list of discovered video cards matching the active filter & search query
+ * while strictly preserving the user's current scroll position (`scrollTop`).
  */
 function renderVideoList() {
+  const prevScrollTop = els.videoListContainer.scrollTop;
   const filteredItems = getFilteredItems();
   const selectedOrderMap = getSelectedOrderMap();
 
-  // Clear existing cards (keep emptyState element)
-  Array.from(els.videoListContainer.querySelectorAll('.video-card')).forEach((el) => el.remove());
+  const existingCards = Array.from(els.videoListContainer.querySelectorAll('.video-card'));
 
   if (filteredItems.length === 0) {
+    existingCards.forEach((el) => el.remove());
     els.emptyState.classList.remove('hidden');
     if (state.items.length > 0) {
       els.emptyStateTitle.textContent = `No clips match the "${state.activeFilter}" filter`;
@@ -543,130 +797,55 @@ function renderVideoList() {
     }
     return;
   }
+
   els.emptyState.classList.add('hidden');
 
+  // Fast path: if the visible cards are already in the exact same order, update them in-place without touching DOM order
+  const isSameCardSequence =
+    existingCards.length === filteredItems.length &&
+    existingCards.every((card, i) => card.dataset.cardId === filteredItems[i].id);
+
+  if (isSameCardSequence) {
+    filteredItems.forEach((item, idx) => {
+      const selectedOrder = selectedOrderMap.get(item.id) || null;
+      syncCardElementState(existingCards[idx], item, idx, selectedOrder);
+    });
+    if (els.videoListContainer.scrollTop !== prevScrollTop) {
+      els.videoListContainer.scrollTop = prevScrollTop;
+    }
+    return;
+  }
+
+  // Reconcile DOM: reuse existing card elements by ID so <video> previews don't reload
+  const existingCardMap = new Map(existingCards.map((card) => [card.dataset.cardId, card]));
+  const visibleIdSet = new Set(filteredItems.map((item) => item.id));
+
+  // Remove cards that are no longer visible in the current filter
+  for (const [cardId, cardEl] of existingCardMap.entries()) {
+    if (!visibleIdSet.has(cardId)) {
+      cardEl.remove();
+      existingCardMap.delete(cardId);
+    }
+  }
+
+  // Insert/update cards in top-to-bottom order
   filteredItems.forEach((item, idx) => {
     const selectedOrder = selectedOrderMap.get(item.id) || null;
-    const effectiveSaveName = ensureMp4Filename(item.customFilename || item.filename, item.filename);
-    const isRenamed = effectiveSaveName !== item.filename;
-
-    const card = document.createElement('div');
-    card.dataset.cardId = item.id;
-    card.className = [
-      'video-card',
-      item.selected ? 'is-selected' : '',
-      item.status === 'downloading' ? 'is-downloading' : '',
-      item.status === 'completed' ? 'is-completed' : '',
-      item.status === 'failed' ? 'is-failed' : ''
-    ]
-      .filter(Boolean)
-      .join(' ');
-
-    const expired = isUrlExpired(item.expiresAt);
-    const statusLabelMap = {
-      idle: 'Ready',
-      queued: 'Queued',
-      downloading: `Downloading ${item.progress || 0}%`,
-      completed: 'Saved ✓',
-      failed: 'Failed',
-      skipped: 'Skipped'
-    };
-
-    const bytesInfo =
-      item.loadedBytes > 0
-        ? item.totalBytes > 0
-          ? `${formatBytes(item.loadedBytes)} / ${formatBytes(item.totalBytes)}`
-          : `${formatBytes(item.loadedBytes)}`
-        : '';
-
-    const orderTagText = selectedOrder
-      ? `#${String(selectedOrder).padStart(2, '0')}`
-      : '—';
-
-    const historyTimeStr = item.downloadedAt
-      ? new Date(item.downloadedAt).toLocaleString()
-      : '';
-
-    card.innerHTML = `
-      <div class="card-main">
-        <input
-          type="checkbox"
-          class="card-checkbox"
-          data-id="${escapeAttr(item.id)}"
-          data-idx="${idx}"
-          ${item.selected ? 'checked' : ''}
-        />
-        <div class="video-thumb-wrap" title="Hover to preview video">
-          <video
-            src="${escapeAttr(item.url)}"
-            preload="metadata"
-            muted
-            loop
-            playsinline
-          ></video>
-          <span class="index-badge">${idx + 1}</span>
-        </div>
-        <div class="card-details">
-          <div class="card-rename-row">
-            <span
-              class="rename-order-tag ${selectedOrder ? '' : 'is-unselected'}"
-              title="${selectedOrder ? `Download Queue Order #${selectedOrder} (Top to Bottom)` : 'Not selected'}"
-            >${orderTagText}</span>
-            <input
-              type="text"
-              class="card-filename-input ${isRenamed ? 'is-renamed' : ''}"
-              data-id="${escapeAttr(item.id)}"
-              value="${escapeAttr(effectiveSaveName)}"
-              placeholder="${escapeAttr(item.filename)}"
-              title="Edit save filename for this clip (.mp4 is appended automatically)"
-            />
-            <button
-              class="icon-btn btn-reset-name ${isRenamed ? '' : 'hidden'}"
-              data-id="${escapeAttr(item.id)}"
-              title="Reset to original filename: ${escapeAttr(item.filename)}"
-            >↺</button>
-          </div>
-          <div class="card-meta">
-            <span class="badge-status badge-${item.status}">${statusLabelMap[item.status] || item.status}</span>
-            ${
-              item.inHistory
-                ? `<span class="badge-history" title="Saved in Local Storage History${historyTimeStr ? ` (${escapeAttr(historyTimeStr)})` : ''}">🕒 History</span>`
-                : ''
-            }
-            <span class="orig-name-hint" title="Original CDN file: ${escapeAttr(item.filename)}">Orig: ${escapeHtml(item.filename)}</span>
-            ${item.width && item.height ? `<span>${item.width}×${item.height}</span>` : ''}
-            ${expired ? `<span style="color:#f87171" title="Signed URL oe timestamp expired; rescan page">⚠️ Expired</span>` : ''}
-            <span class="card-bytes-text">${bytesInfo}</span>
-          </div>
-        </div>
-        <div class="card-actions">
-          <button class="icon-btn btn-locate" data-id="${escapeAttr(item.id)}" title="Scroll to & highlight video on page">🎯</button>
-          <button class="icon-btn btn-copy" data-url="${escapeAttr(item.url)}" title="Copy decoded .mp4 URL">🔗</button>
-          <button class="icon-btn btn-dl-single" data-id="${escapeAttr(item.id)}" title="Download this clip immediately">⬇️</button>
-        </div>
-      </div>
-      <div class="card-progress-row ${item.status !== 'idle' || item.error ? '' : 'hidden'}">
-        <div class="item-progress-track">
-          <div class="item-progress-fill" style="width: ${item.progress || 0}%"></div>
-        </div>
-        <div class="card-error-text ${item.error ? '' : 'hidden'}">${escapeHtml(item.error || '')}</div>
-      </div>
-    `;
-
-    // Hover to preview video
-    const videoEl = card.querySelector('video');
-    const thumbWrap = card.querySelector('.video-thumb-wrap');
-    if (videoEl && thumbWrap) {
-      thumbWrap.addEventListener('mouseenter', () => {
-        videoEl.play().catch(() => {});
-      });
-      thumbWrap.addEventListener('mouseleave', () => {
-        videoEl.pause();
-      });
+    let card = existingCardMap.get(item.id);
+    if (card) {
+      syncCardElementState(card, item, idx, selectedOrder);
+    } else {
+      card = createVideoCardElement(item, idx, selectedOrder);
     }
 
-    els.videoListContainer.appendChild(card);
+    const currentChildAtIdx = els.videoListContainer.querySelectorAll('.video-card')[idx];
+    if (currentChildAtIdx !== card) {
+      els.videoListContainer.insertBefore(card, currentChildAtIdx || null);
+    }
   });
+
+  // Restore scroll position so list never jumps to the top
+  els.videoListContainer.scrollTop = prevScrollTop;
 }
 
 /**
@@ -837,6 +1016,8 @@ async function ensureDestinationReady() {
       const picked = await pickSaveDirectory();
       if (!picked) return false;
       state.dirHandle = picked;
+      state.savedFolderName = picked.name || state.savedFolderName;
+      saveUserSettings();
       await renderFolderStatus();
     } catch (err) {
       if (err?.name !== 'AbortError') {
@@ -922,11 +1103,20 @@ function bindEvents() {
   // Toggle Paste HTML drawer
   els.togglePasteDrawerBtn.addEventListener('click', () => {
     els.pasteHtmlDrawer.classList.toggle('hidden');
+    state.pasteDrawerOpen = !els.pasteHtmlDrawer.classList.contains('hidden');
+    saveUserSettings();
+  });
+
+  els.rawHtmlInput.addEventListener('input', () => {
+    state.rawHtmlText = els.rawHtmlInput.value;
+    saveUserSettings();
   });
 
   // Insert Sample Meta.ai <video> HTML
   els.loadSampleBtn.addEventListener('click', () => {
     els.rawHtmlInput.value = SAMPLE_META_HTML;
+    state.rawHtmlText = SAMPLE_META_HTML;
+    saveUserSettings();
   });
 
   // Parse pasted HTML source
@@ -941,6 +1131,8 @@ function bindEvents() {
   // Auto-scan toggle
   els.autoScanCheckbox.addEventListener('change', async () => {
     const enabled = els.autoScanCheckbox.checked;
+    state.autoScan = enabled;
+    saveUserSettings();
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab?.id) {
       sendMessageToTab(tab.id, { type: 'SET_AUTO_SCAN', enabled });
@@ -962,6 +1154,8 @@ function bindEvents() {
       const handle = await pickSaveDirectory();
       if (handle) {
         state.dirHandle = handle;
+        state.savedFolderName = handle.name || state.savedFolderName;
+        saveUserSettings();
         await renderFolderStatus();
       }
     } catch (err) {
@@ -979,6 +1173,8 @@ function bindEvents() {
 
   els.toggleAdvancedBtn.addEventListener('click', () => {
     els.advancedSettingsPanel.classList.toggle('hidden');
+    state.advancedSettingsOpen = !els.advancedSettingsPanel.classList.contains('hidden');
+    saveUserSettings();
   });
 
   els.conflictActionSelect.addEventListener('change', () => {
@@ -986,10 +1182,13 @@ function bindEvents() {
     saveUserSettings();
   });
 
-  els.delayMsInput.addEventListener('change', () => {
-    state.delayMs = Math.max(0, parseInt(els.delayMsInput.value || '500', 10) || 0);
+  const handleDelayMsChange = () => {
+    const parsed = parseInt(els.delayMsInput.value, 10);
+    state.delayMs = Number.isNaN(parsed) ? 500 : Math.max(0, parsed);
     saveUserSettings();
-  });
+  };
+  els.delayMsInput.addEventListener('input', handleDelayMsChange);
+  els.delayMsInput.addEventListener('change', handleDelayMsChange);
 
   // Auto-Rename Selected (Top -> Bottom) Controls
   els.autoNamePrefixInput.addEventListener('input', () => {
@@ -1012,7 +1211,7 @@ function bindEvents() {
     }
   });
 
-  els.autoNameStartInput.addEventListener('input', () => {
+  const handleAutoNameStartChange = () => {
     const parsed = parseInt(els.autoNameStartInput.value, 10);
     state.autoNameStart = Number.isNaN(parsed) ? 1 : Math.max(0, parsed);
     saveUserSettings();
@@ -1021,7 +1220,9 @@ function bindEvents() {
       renderVideoList();
       renderFooterAndCounters();
     }
-  });
+  };
+  els.autoNameStartInput.addEventListener('input', handleAutoNameStartChange);
+  els.autoNameStartInput.addEventListener('change', handleAutoNameStartChange);
 
   els.autoNamePadSelect.addEventListener('change', () => {
     state.autoNamePad = parseInt(els.autoNamePadSelect.value || '2', 10) || 2;
@@ -1060,6 +1261,7 @@ function bindEvents() {
 
     const filterKey = pill.dataset.filter || 'all';
     state.activeFilter = filterKey;
+    saveUserSettings();
 
     Array.from(els.filterPillsBar.querySelectorAll('.filter-pill')).forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.filter === filterKey);
@@ -1167,9 +1369,24 @@ function bindEvents() {
 
   els.searchFilterInput.addEventListener('input', () => {
     state.searchQuery = els.searchFilterInput.value;
+    saveUserSettings();
     renderVideoList();
     renderFooterAndCounters();
   });
+
+  // Remember scroll position in video list
+  let scrollSaveTimer = null;
+  els.videoListContainer.addEventListener(
+    'scroll',
+    () => {
+      state.listScrollTop = Math.max(0, Math.round(els.videoListContainer.scrollTop));
+      if (scrollSaveTimer) clearTimeout(scrollSaveTimer);
+      scrollSaveTimer = setTimeout(() => {
+        saveUserSettings();
+      }, 200);
+    },
+    { passive: true }
+  );
 
   // Inline Per-Clip Save Filename Editing (input & change/blur)
   els.videoListContainer.addEventListener('input', (event) => {

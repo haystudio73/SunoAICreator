@@ -540,6 +540,7 @@ body {
 .video-list {
   flex: 1;
   overflow-y: auto;
+  overflow-anchor: none;
   padding: 8px 10px;
   display: flex;
   flex-direction: column;
