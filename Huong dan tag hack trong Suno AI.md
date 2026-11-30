@@ -1,4 +1,4 @@
-# **Cách viết tags giúp Suno hát cách lên xuống, luyến lái, ngân... như ca sĩ!**
+# **Cách viết tags giúp Suno hát cách lên xuống, luyến láy, ngân... như ca sĩ!**
 
 ## 1. Ý chính: ô lời sẽ là lời bài hát và cách diễn
 
