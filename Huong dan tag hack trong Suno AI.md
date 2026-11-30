@@ -2,7 +2,7 @@
 
 ## 1. Ý chính: ô lời sẽ là lời bài hát và cách diễn
 
-Suno là một Generative AI và model AI tạo nhạc độc quyền do chính Suno phát triển, do đó Nó chỉ biến chữ (mô tả) thành bài hát: chữ nào là lời bài hát thì được hát, chữ nào là chỉ dẫn thì được diễn. Vì vậy, cái ô lời (lyrics) có thể là kịch bản cho AI diễn, không phải nó tự nhìn ra bản nhạc như cách ca sĩ (con người) nhìn được!
+Suno là một Generative AI và model AI tạo nhạc độc quyền do chính Suno phát triển, nó biến mô tả thành 1 bài hát theo Style, Lyrics ...: chữ nào là lời bài hát thì được hát, chữ nào là chỉ dẫn thì được diễn. Vì vậy, cái ô lời (lyrics) vừa là lời bài hát vừa có thể là kịch bản mô tả cho AI diễn!
 
 Bạn có 3 công cụ để điều khiển:
 
